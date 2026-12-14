@@ -104,7 +104,6 @@ details.more[open]>summary{margin-bottom:12px}
 <header><div><h1>BTC 5-minute live predictor</h1><span id="feed">Connecting…</span></div></header>
 <main>
 
-<div class="colL">
 <section class="wide" id="trendBox">
   <div class="ov">
     <div class="ovc" id="ovCard"><div class="k">Overall call for this window</div><div class="call" id="ovCall">…</div><div id="ovSub" class="k">Loading</div></div>
@@ -116,6 +115,14 @@ details.more[open]>summary{margin-bottom:12px}
   <div class="k" style="margin-top:12px">Last 12 windows, oldest to newest (time = when it closed)</div>
   <div id="last12"></div>
 </section>
+
+<div class="colL">
+<section class="wide">
+  <h2>Live chart</h2>
+  <svg id="chart" role="img" aria-label="Bitcoin price in this window against the price to beat, with the predicted finish range"></svg>
+  <p class="note">Dashed line: price to beat. Shaded strip: the last minute, which is averaged to decide the result. Blue bracket: where we expect it to finish (8 times in 10).</p>
+</section>
+
 
 <section>
   <div class="row" style="justify-content:space-between">
@@ -145,11 +152,7 @@ details.more[open]>summary{margin-bottom:12px}
   <div class="scroll"><table><thead><tr><th>Window</th><th>30 s in</th><th>At halfway</th><th>Ended</th></tr></thead><tbody id="hist"></tbody></table></div>
 </section>
 
-<section class="wide">
-  <h2>Live chart</h2>
-  <svg id="chart" role="img" aria-label="Bitcoin price in this window against the price to beat, with the predicted finish range"></svg>
-  <p class="note">Dashed line: price to beat. Shaded strip: the last minute, which is averaged to decide the result. Blue bracket: where we expect it to finish (8 times in 10).</p>
-</section>
+
 
 </div>
 <div class="colR">
