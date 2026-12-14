@@ -62,7 +62,13 @@ h2{margin:0 0 10px;font-size:20px;line-height:1.1}
 .lk{background:var(--bg);border-radius:8px;padding:10px 12px;margin-top:8px;border-left:5px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:start}
 .lk.u{border-left-color:var(--up)}.lk.d{border-left-color:var(--dn)}
 .lk p{margin:2px 0;font-size:14px}.lk .res{font:700 20px "Space Grotesk",sans-serif;text-align:end}
-.lk button{min-height:36px;padding:0 10px;font-size:13px}
+.ordrow{gap:8px 10px;margin-top:8px;padding:8px 0;border-top:1px solid var(--line)}
+.ordrow label{width:auto;flex:1 1 120px}
+select{font:16px Inter,sans-serif;padding:9px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-height:44px}
+.od{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;background:var(--bg);border-radius:8px;padding:8px 12px;margin-top:6px;font-size:14px}
+.od button{min-height:36px;padding:0 10px;font-size:13px}
+.lk button{min-height:40px;padding:0 12px;font-size:14px}
+.lk .sellb{background:var(--co);color:#fff;border-color:var(--co)}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg button.sel{background:var(--co);color:#fff;border-color:var(--co)}
 .seg button.sel.u{background:var(--up);border-color:var(--up)}.seg button.sel.d{background:var(--dn);border-color:var(--dn)}
@@ -150,6 +156,30 @@ details.more[open]>summary{margin-bottom:12px}
   </div>
   <div class="tiles" id="calcOut" style="margin-top:12px"></div>
   <div class="row" style="margin-top:12px;align-items:center"><button id="lockBtn" class="lock">Lock in this bet</button><span class="note" id="lockMsg"></span></div>
+  <div class="row" style="margin-top:10px;align-items:flex-end">
+    <label style="width:150px">Auto-sell at profit (%)<input id="tp" type="number" inputmode="decimal" min="1" placeholder="off"></label>
+    <label style="width:150px">Auto-sell at loss (%)<input id="sl" type="number" inputmode="decimal" min="1" placeholder="off"></label>
+    <span class="note" style="flex:1 1 200px">Sells every open locked bet at the live buyer price once its gain or loss reaches the level you set. Leave blank to turn off.</span>
+  </div>
+  <h2 style="margin-top:16px">Orders at a price</h2>
+  <p class="note" style="margin:0 0 8px">Price is the market's percentage (55% = 55¢ a share). Orders fill automatically when the live price reaches your level, and expire when the window ends.</p>
+  <div class="row ordrow">
+    <b style="width:3em">Buy</b>
+    <label>Side<select id="obSide"><option>Up</option><option>Down</option></select></label>
+    <label>Amount ($)<input id="obAmt" type="number" inputmode="decimal" min="1" value="2"></label>
+    <label>When price is at or below (%)<input id="obPx" type="number" inputmode="decimal" min="1" max="99" placeholder="e.g. 40"></label>
+    <button id="obGo" class="lock">Place buy order</button>
+  </div>
+  <div class="row ordrow">
+    <b style="width:3em">Sell</b>
+    <label>How much<select id="osFrac"><option value="0.25">25%</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1" selected>All</option></select></label>
+    <label>Of my<select id="osSide"><option>Up</option><option>Down</option></select></label>
+    <label>When price is<select id="osDir"><option value="ge">at or above</option><option value="le">at or below</option></select></label>
+    <label>Price (%)<input id="osPx" type="number" inputmode="decimal" min="1" max="99" placeholder="e.g. 80"></label>
+    <button id="osGo" class="lock">Place sell order</button>
+  </div>
+  <p class="note" id="ordMsg"></p>
+  <div id="orders"></div>
   <h2 style="margin-top:16px">Locked bets</h2>
   <div id="lockSum" class="say">Nothing locked yet. Lock in a bet to track what it would win or lose.</div>
   <div id="locks"></div>
@@ -736,54 +766,147 @@ function renderCalc(st,pr){
   ].join('');
 }
 
-// ===== locked bets =====
+// ===== locked bets (with selling before the window ends) =====
 let locks=store.get('btc5_locks',[]).filter(l=>Date.now()-l.end<7*86400000);
 const money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
+const soldSh=l=>(l.sales||[]).reduce((a,x)=>a+x.sh,0),remSh=l=>Math.max(0,l.sh-soldSh(l)),cash=l=>(l.sales||[]).reduce((a,x)=>a+x.proceeds,0);
+const tclock=ms=>new Date(ms).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
+// price a buyer pays right now for this side (what you get when you sell)
+function sellPrice(side,pr){const v=side==='Up'?(pr.dn!=null?1-pr.dn:null):(pr.up!=null?1-pr.up:null);return v!=null&&v>0&&v<1?v:null}
+function sellLock(l,frac,why){
+  const st=lastSt,pr=prices(),sp=sellPrice(l.side,pr);
+  if(!st||l.end!==st.end||st.t<=0||sp==null)return false;
+  const sh=frac>=1?remSh(l):remSh(l)*frac;if(sh<1e-6)return false;
+  const fee=feeOf(sp);
+  (l.sales=l.sales||[]).push({sh,price:sp,fee,proceeds:sh*(sp-fee),at:Date.now(),left:Math.ceil(st.t),why});
+  store.set('btc5_locks',locks);return true;
+}
 $('lockBtn').onclick=()=>{
   const st=lastSt,pr=prices();if(!st){return}
   const side=calcSide||(st.q!=null&&st.q<.5?'Down':'Up'),price=side==='Up'?pr.up:pr.dn;
   if(price==null||!(price>0&&price<1)){$('lockMsg').textContent='No live price for '+side+' right now.';return}
   if(st.t<1){$('lockMsg').textContent='This window has closed.';return}
-  const fee=feeOf(price),sh=calcAmt/(price+fee);
-  locks.unshift({id:Date.now(),start:st.start,end:st.end,side,amt:calcAmt,price,fee,sh,at:Date.now(),left:Math.ceil(st.t),ch:st.q==null?null:side==='Up'?st.q:1-st.q,res:null});
-  store.set('btc5_locks',locks);
+  makeLock(st,side,calcAmt,price,null);
   $('lockMsg').textContent=`Locked: ${side} $${calcAmt.toFixed(2)} at ${(price*100).toFixed(1)}¢.`;
   renderLocks(st,pr);
 };
+let lockSeq=0;
+function makeLock(st,side,amt,price,via){
+  const fee=feeOf(price),sh=amt/(price+fee);
+  locks.unshift({id:Date.now()*10+(lockSeq++%10),start:st.start,end:st.end,side,amt,price,fee,sh,at:Date.now(),left:Math.ceil(st.t),ch:st.q==null?null:side==='Up'?st.q:1-st.q,res:null,sales:[],via});
+  store.set('btc5_locks',locks);
+}
+// ----- orders at a price -----
+let orders=store.get('btc5_orders',[]).filter(o=>Date.now()-o.end<86400000);
+const saveOrders=()=>store.set('btc5_orders',orders);
+$('obGo').onclick=()=>{
+  const st=lastSt,amt=num('obAmt'),px=num('obPx');
+  if(!st||st.t<=0){$('ordMsg').textContent='Wait for the window to open.';return}
+  if(!(amt>0)){$('ordMsg').textContent='Enter an amount.';return}
+  if(!(px>=1&&px<=99)){$('ordMsg').textContent='Enter a price between 1% and 99%.';return}
+  orders.unshift({id:Date.now(),type:'buy',side:$('obSide').value,amt,px,end:st.end,status:'open'});saveOrders();
+  $('ordMsg').textContent=`Buy order placed: ${$('obSide').value} $${amt.toFixed(2)} at ${px}% or less.`;checkOrders(st,prices());renderOrders(st);
+};
+$('osGo').onclick=()=>{
+  const st=lastSt,px=num('osPx'),side=$('osSide').value;
+  if(!st||st.t<=0){$('ordMsg').textContent='Wait for the window to open.';return}
+  if(!(px>=1&&px<=99)){$('ordMsg').textContent='Enter a price between 1% and 99%.';return}
+  if(!locks.some(l=>l.end===st.end&&l.side===side&&remSh(l)>1e-6)&&!orders.some(o=>o.type==='buy'&&o.status==='open'&&o.side===side&&o.end===st.end)){$('ordMsg').textContent=`You have no ${side} shares in this window yet. Lock in a bet or place a buy order first.`;return}
+  orders.unshift({id:Date.now(),type:'sell',side,frac:+$('osFrac').value,dir:$('osDir').value,px,end:st.end,status:'open'});saveOrders();
+  $('ordMsg').textContent=`Sell order placed: ${$('osFrac').selectedOptions[0].text} of ${side} when ${$('osDir').selectedOptions[0].text} ${px}%.`;checkOrders(st,prices());renderOrders(st);
+};
+$('orders').addEventListener('click',e=>{const b=e.target.closest('button[data-oid]');if(!b)return;const o=orders.find(x=>x.id===+b.dataset.oid);if(o&&o.status==='open'){o.status='cancelled';saveOrders();renderOrders(lastSt)}else{orders=orders.filter(x=>x!==o);saveOrders();renderOrders(lastSt)}});
+function checkOrders(st,pr){
+  let ch=false;
+  for(const o of orders){
+    if(o.status!=='open')continue;
+    if(o.end!==st.end||st.t<=0){o.status='expired';ch=true;continue}
+    if(o.type==='buy'){
+      const p=o.side==='Up'?pr.up:pr.dn;
+      if(p!=null&&p>0&&p<1&&p*100<=o.px+1e-9){makeLock(st,o.side,o.amt,p,`buy order ≤ ${o.px}%`);o.status='filled';o.fill=p;o.at=Date.now();ch=true}
+    }else{
+      const sp=sellPrice(o.side,pr);if(sp==null)continue;
+      const hit=o.dir==='ge'?sp*100>=o.px-1e-9:sp*100<=o.px+1e-9;
+      if(hit){let n=0;for(const l of locks)if(l.end===st.end&&l.side===o.side&&remSh(l)>1e-6&&sellLock(l,o.frac,`sell order ${o.dir==='ge'?'≥':'≤'} ${o.px}%`))n++;
+        if(n){o.status='filled';o.fill=sp;o.at=Date.now();ch=true}}
+    }
+  }
+  if(ch)saveOrders();
+}
+function renderOrders(st){
+  const show=orders.filter(o=>o.status==='open'||Date.now()-(o.at||o.end)<600000).slice(0,12);
+  $('orders').innerHTML=show.map(o=>{
+    const what=o.type==='buy'?`Buy ${o.side} $${o.amt.toFixed(2)} at ≤ ${o.px}%`:`Sell ${o.frac===1?'all':Math.round(o.frac*100)+'%'} of ${o.side} at ${o.dir==='ge'?'≥':'≤'} ${o.px}%`;
+    const stt=o.status==='open'?'<b>Waiting</b>':o.status==='filled'?`<b class="up">Filled at ${(o.fill*100).toFixed(1)}%</b>`:o.status==='expired'?'<span class="k">Expired</span>':'<span class="k">Cancelled</span>';
+    return`<div class="od"><span>${what}</span><span>${stt} <button data-oid="${o.id}">${o.status==='open'?'Cancel':'Clear'}</button></span></div>`}).join('');
+}
 $('lockClear').onclick=e=>{const b=e.target;if(b.dataset.sure){locks=[];store.set('btc5_locks',locks);renderLocks(lastSt,prices());b.textContent='Clear locked bets';delete b.dataset.sure}else{b.dataset.sure=1;b.textContent='Tap again to clear all';setTimeout(()=>{b.textContent='Clear locked bets';delete b.dataset.sure},3000)}};
-$('locks').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(!b)return;locks=locks.filter(l=>l.id!==+b.dataset.id);store.set('btc5_locks',locks);renderLocks(lastSt,prices())});
+$('locks').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-id]');if(!b)return;
+  const l=locks.find(x=>x.id===+b.dataset.id);if(!l)return;
+  if(b.dataset.act==='rm')locks=locks.filter(x=>x!==l);
+  else if(!sellLock(l,+b.dataset.frac,'you')){$('lockMsg').textContent='Can’t sell right now: no buyer price, or the window has closed.'}
+  store.set('btc5_locks',locks);renderLocks(lastSt,prices());
+});
+for(const id of['tp','sl']){const v=store.get('btc5_'+id,null);if(v!=null)$(id).value=v;$(id).addEventListener('change',()=>store.set('btc5_'+id,$(id).value))}
+function autoSell(st,pr){
+  const tp=num('tp'),sl=num('sl');if(tp==null&&sl==null)return;
+  for(const l of locks){
+    if(l.end!==st.end||remSh(l)<1e-6)continue;
+    const sp=sellPrice(l.side,pr);if(sp==null)continue;
+    const pnl=(cash(l)+remSh(l)*(sp-feeOf(sp))-l.amt)/l.amt*100;
+    if(tp!=null&&tp>0&&pnl>=tp)sellLock(l,1,`take profit (+${tp}%)`);
+    else if(sl!=null&&sl>0&&pnl<=-sl)sellLock(l,1,`cut loss (−${sl}%)`);
+  }
+}
 function renderLocks(st,pr){
   if(!st)return;
+  checkOrders(st,pr);autoSell(st,pr);renderOrders(st);
   const now=Date.now(),past=pastWindows(now,24);let ch=false;
   for(const l of locks)if(!l.res&&now>l.end+3000){const w=past.find(x=>x.end===l.end);if(w){l.res=w.res;ch=true}else if(now-l.end>1800000){l.res='?';ch=true}}
   if(ch)store.set('btc5_locks',locks);
-  let settled=0,nS=0,won=0,openExp=0,nO=0;
+  let settled=0,nS=0,won=0,openExp=0,nO=0,vsHold=0,nH=0;
   const html=locks.slice(0,20).map(l=>{
-    const up=l.side==='Up',head=`<p><b class="${up?'up':'dn'}">${up?'↑':'↓'} ${l.side}</b> · $${l.amt.toFixed(2)} at ${(l.price*100).toFixed(1)}¢ · ${l.sh.toFixed(2)} shares</p><p class="k">Locked ${new Date(l.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})} with ${Math.floor(l.left/60)}:${pad(l.left%60)} left · window ${Date.now()<l.end?'closes':'closed'} ${hhmm(l.end)}</p>`;
-    const winP=l.sh-l.amt;let right='',body='';
+    const up=l.side==='Up',rem=remSh(l),got=cash(l),out=rem<1e-6,sales=l.sales||[];
+    const head=`<p><b class="${up?'up':'dn'}">${up?'↑':'↓'} ${l.side}</b> · $${l.amt.toFixed(2)} at ${(l.price*100).toFixed(1)}¢ · ${l.sh.toFixed(2)} shares</p><p class="k">${l.via?'Bought by '+l.via+' · ':''}Locked ${tclock(l.at)} with ${Math.floor(l.left/60)}:${pad(l.left%60)} left · window ${now<l.end?'closes':'closed'} ${hhmm(l.end)}</p>`
+      +sales.map(x=>`<p class="k">Sold ${x.sh.toFixed(2)} shares at ${(x.price*100).toFixed(1)}¢ with ${Math.floor(x.left/60)}:${pad(x.left%60)} left → $${x.proceeds.toFixed(2)} after fee${x.why&&x.why!=='you'?' · '+(x.why.startsWith('sell order')?x.why:'auto '+x.why):''}</p>`).join('');
+    const held=r=>r===l.side?l.sh-l.amt:-l.amt;
+    let right='',body='',btns='';
     if(l.res==='Up'||l.res==='Down'){
-      const w=l.res===l.side,v=w?winP:-l.amt;settled+=v;nS++;if(w)won++;
-      right=`<div class="res ${w?'up':'dn'}">${w?'Won':'Lost'}<br>${money(v)}</div>`;
+      const w=l.res===l.side,v=got+(w?rem:0)-l.amt;settled+=v;nS++;if(v>0)won++;
+      const label=out?'Sold':rem<l.sh-1e-6?(w?'Won (part sold)':'Lost (part sold)'):(w?'Won':'Lost');
+      right=`<div class="res ${v>=0?'up':'dn'}">${label}<br>${money(v)}</div>`;
       body=`<p>Ended ${l.res}.${l.ch!=null?` Chance when locked: ${pct0(l.ch)}.`:''}</p>`;
+      if(sales.length){const d=v-held(l.res);vsHold+=d;nH++;body+=`<p>Holding to the end would have been <b>${money(held(l.res))}</b>, so selling ${d>=0?'saved':'cost'} you <b class="${d>=0?'up':'dn'}">$${Math.abs(d).toFixed(2)}</b>.</p>`}
     }else if(l.res==='?'){
-      right='<div class="res">?</div>';body='<p class="k">Result not available (page was closed at the end).</p>';
+      if(out){const v=got-l.amt;settled+=v;nS++;if(v>0)won++;right=`<div class="res ${v>=0?'up':'dn'}">Sold<br>${money(v)}</div>`;body='<p class="k">Sold before the end. Final result not available (page was closed at the end).</p>'}
+      else{right='<div class="res">?</div>';body='<p class="k">Result not available (page was closed at the end).</p>'}
     }else if(l.end===st.end){
-      const sp=up?(pr.dn!=null?1-pr.dn:null):(pr.up!=null?1-pr.up:null);
-      const val=sp!=null&&sp>0?l.sh*(sp-feeOf(sp)):null,cn=st.q==null?null:up?st.q:1-st.q,exp=cn==null?null:cn*l.sh-l.amt;
-      if(exp!=null){openExp+=exp;nO++}
-      right=`<div class="res ${exp>=0?'up':'dn'}">${exp==null?'–':money(exp)}<br><span class="k">expected</span></div>`;
-      body=`<p>Open · chance now <b>${pct0(cn)}</b> · if it wins <b class="up">${money(winP)}</b> · if it loses <b class="dn">${money(-l.amt)}</b></p><p class="k">If you sold now: ${val==null?'no buyer price':money(val-l.amt)} (sell price ${sp==null?'–':(sp*100).toFixed(1)+'¢'}, after fee)</p>`;
+      const sp=sellPrice(l.side,pr),cn=st.q==null?null:up?st.q:1-st.q;
+      if(out){
+        const v=got-l.amt;
+        right=`<div class="res ${v>=0?'up':'dn'}">Sold<br>${money(v)}</div>`;
+        body=`<p>Fully sold. If you had held: win ${money(l.sh-l.amt)} · lose ${money(-l.amt)}. The comparison shows when the window ends.</p>`;
+        openExp+=v;nO++;
+      }else{
+        const val=sp!=null?rem*(sp-feeOf(sp)):null,now$=val==null?null:got+val-l.amt,exp=cn==null?null:got+cn*rem-l.amt;
+        if(exp!=null){openExp+=exp;nO++}
+        right=`<div class="res ${now$!=null?(now$>=0?'up':'dn'):''}">${now$==null?'–':money(now$)}<br><span class="k">if sold now</span></div>`;
+        body=`<p>Open${rem<l.sh-1e-6?` · ${rem.toFixed(2)} shares left`:''} · chance now <b>${pct0(cn)}</b> · if it wins <b class="up">${money(got+rem-l.amt)}</b> · if it loses <b class="dn">${money(got-l.amt)}</b></p><p class="k">Sell price now ${sp==null?'– (no buyer)':(sp*100).toFixed(1)+'¢'} · expected if held ${exp==null?'–':money(exp)}</p>`;
+        btns=`<div class="row" style="gap:6px;margin-top:4px"><button data-id="${l.id}" data-frac="1" class="sellb">Sell all</button><button data-id="${l.id}" data-frac="0.5">Sell 50%</button><button data-id="${l.id}" data-frac="0.25">Sell 25%</button></div>`;
+      }
     }else{
       right='<div class="res k">Settling…</div>';body='<p class="k">Waiting for the final minute’s average.</p>';
     }
-    return`<div class="lk ${up?'u':'d'}"><div>${head}${body}</div><div>${right}<button data-id="${l.id}" aria-label="Remove">Remove</button></div></div>`;
+    return`<div class="lk ${up?'u':'d'}"><div>${head}${body}${btns}</div><div>${right}<button data-id="${l.id}" data-act="rm" aria-label="Remove">Remove</button></div></div>`;
   }).join('');
   $('locks').innerHTML=html;
   if(!locks.length){$('lockSum').textContent='Nothing locked yet. Lock in a bet to track what it would win or lose.';return}
   const parts=[];
-  if(nS)parts.push(`Settled: <b class="${settled>=0?'up':'dn'}">${money(settled)}</b> on ${nS} bet${nS>1?'s':''} (${won} won)`);
-  if(nO)parts.push(`Open now: <b class="${openExp>=0?'up':'dn'}">${money(openExp)}</b> expected`);
+  if(nS)parts.push(`Settled: <b class="${settled>=0?'up':'dn'}">${money(settled)}</b> on ${nS} bet${nS>1?'s':''} (${won} in profit)`);
+  if(nO)parts.push(`This window: <b class="${openExp>=0?'up':'dn'}">${money(openExp)}</b> expected`);
   if(nS||nO)parts.push(`Estimated total: <b class="${settled+openExp>=0?'up':'dn'}">${money(settled+openExp)}</b>`);
+  if(nH)parts.push(`Selling early ${vsHold>=0?'saved':'cost'} <b class="${vsHold>=0?'up':'dn'}">$${Math.abs(vsHold).toFixed(2)}</b> vs holding (${nH} bet${nH>1?'s':''})`);
   $('lockSum').innerHTML=parts.join(' · ')||'Locked bets are settling.';
 }
 
