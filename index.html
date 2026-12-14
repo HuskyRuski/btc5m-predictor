@@ -18,8 +18,12 @@ header div{max-width:1240px;margin:auto;display:flex;flex-wrap:wrap;gap:6px 16px
 h1{margin:0;font-size:clamp(24px,5vw,36px);line-height:1.05}
 #feed{font-size:14px;opacity:.92}
 #feed.off{background:#ffd84a;color:#101418;padding:2px 8px;border-radius:4px;opacity:1}
-main{max-width:1240px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.wide{grid-column:1/-1}}
+main{max-width:1560px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-items:start}
+.colL,.colR{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);align-content:start}
+@media(min-width:1000px){main{grid-template-columns:minmax(0,1.6fr) minmax(360px,1fr)}main>.wide{grid-column:1/-1}
+  .colR{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;border-radius:10px}}
+@media(min-width:1400px){.colL{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.colL>.wide{grid-column:1/-1}}
+@media(min-width:600px) and (max-width:999px){.colL{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.colL>.wide{grid-column:1/-1}}
 section{background:var(--zone);border-radius:10px;padding:16px}
 h2{margin:0 0 10px;font-size:20px;line-height:1.1}
 .row{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end}
@@ -50,7 +54,7 @@ h2{margin:0 0 10px;font-size:20px;line-height:1.1}
 .badge.ok{background:var(--up);color:#fff}.badge.no{background:var(--dn);color:#fff}
 .ov{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:700px){.ov{grid-template-columns:minmax(0,.9fr) minmax(0,1.4fr)}}
-.ovc{background:var(--bg);border-radius:10px;padding:14px;border:3px solid var(--line)}
+.ovc{align-self:start;background:var(--bg);border-radius:10px;padding:14px;border:3px solid var(--line)}
 .ovc.u{border-color:var(--up);background:var(--upbg)}.ovc.d{border-color:var(--dn);background:var(--dnbg)}
 .ovc .call{font:700 clamp(32px,8vw,46px)/1.05 "Space Grotesk",sans-serif;margin:6px 0}
 .why{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
@@ -101,6 +105,7 @@ details.more[open]>summary{margin-bottom:12px}
 <header><div><h1>BTC 5-minute live predictor</h1><span id="feed">Connecting…</span></div></header>
 <main>
 
+<div class="colL">
 <section class="wide" id="trendBox">
   <div class="ov">
     <div class="ovc" id="ovCard"><div class="k">Overall call for this window</div><div class="call" id="ovCall">…</div><div id="ovSub" class="k">Loading</div></div>
@@ -147,7 +152,9 @@ details.more[open]>summary{margin-bottom:12px}
   <p class="note">Dashed line: price to beat. Shaded strip: the last minute, which is averaged to decide the result. Blue bracket: where we expect it to finish (8 times in 10).</p>
 </section>
 
-<section class="wide" id="calc">
+</div>
+<div class="colR">
+<section id="calc">
   <h2>Payout calculator</h2>
   <div class="seg" role="group" aria-label="Side"><button id="cUp" class="sel u">Up <span id="cUpP">–</span></button><button id="cDn" class="d">Down <span id="cDnP">–</span></button></div>
   <div class="row" style="margin-top:12px;align-items:center">
@@ -186,6 +193,7 @@ details.more[open]>summary{margin-bottom:12px}
   <div class="row" style="margin-top:8px"><button id="lockClear">Clear locked bets</button></div>
   <p class="note" id="calcNote">Uses the best live price on Polymarket US and its fee (0.11 × price × (1 − price) per share). A large order can fill at worse prices, and the app may round to whole shares.</p>
 </section>
+</div>
 
 <section class="wide">
 <details class="more"><summary>More detail and settings</summary>
